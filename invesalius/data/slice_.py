@@ -59,6 +59,21 @@ OTHER = 0
 PLIST = 1
 WIDGET = 2
 
+# The displayed 2D slices are coloured and blended by VTK image filters every
+# time a slice changes, which happens continuously during neuronavigation. By
+# default those filters start and stop one thread per logical CPU on every
+# Update(). For a single slice that start-up costs more than the work itself,
+# and some NVIDIA OpenGL drivers retain a few KB of process memory for every
+# thread created after a GL context exists, so RAM grew steadily while
+# navigating. Slices up to this size are processed on the calling thread
+# (identical output); larger slices keep VTK's default multithreading.
+SLICE_FILTER_SINGLE_THREAD_MAX_PIXELS = 1024 * 1024
+
+
+def _configure_slice_filter_threads(algorithm, imagedata: "vtkImageData") -> None:
+    if imagedata.GetNumberOfPoints() <= SLICE_FILTER_SINGLE_THREAD_MAX_PIXELS:
+        algorithm.SetNumberOfThreads(1)
+
 
 class SliceBuffer:
     """
@@ -1677,6 +1692,7 @@ class Slice(metaclass=utils.Singleton):
             colorer.SetInputData(image)
             colorer.SetLookupTable(lut)
             colorer.SetOutputFormatToRGB()
+            _configure_slice_filter_threads(colorer, image)
             colorer.Update()
         elif self.from_ == WIDGET:
             lut = vtkColorTransferFunction()
@@ -1691,6 +1707,7 @@ class Slice(metaclass=utils.Singleton):
             colorer.SetLookupTable(lut)
             colorer.SetInputData(image)
             colorer.SetOutputFormatToRGB()
+            _configure_slice_filter_threads(colorer, image)
             colorer.Update()
         else:
             colorer = vtkImageMapToWindowLevelColors()
@@ -1698,6 +1715,7 @@ class Slice(metaclass=utils.Singleton):
             colorer.SetWindow(self.window_width)
             colorer.SetLevel(self.window_level)
             colorer.SetOutputFormatToRGB()
+            _configure_slice_filter_threads(colorer, image)
             colorer.Update()
 
         return colorer.GetOutput()
@@ -1798,6 +1816,7 @@ class Slice(metaclass=utils.Singleton):
             img_colours_bg.SetOutputFormatToRGB()
             img_colours_bg.SetLookupTable(lut_bg)
             img_colours_bg.SetInputData(imagedata)
+            _configure_slice_filter_threads(img_colours_bg, imagedata)
             img_colours_bg.Update()
 
             return img_colours_bg.GetOutput()
@@ -1829,6 +1848,7 @@ class Slice(metaclass=utils.Singleton):
         img_colours_mask.SetLookupTable(lut_mask)
         img_colours_mask.SetOutputFormatToRGBA()
         img_colours_mask.SetInputData(imagedata)
+        _configure_slice_filter_threads(img_colours_mask, imagedata)
         img_colours_mask.Update()
         # self.img_colours_mask = img_colours_mask
 
@@ -1861,6 +1881,7 @@ class Slice(metaclass=utils.Singleton):
         img_colours_mask.SetLookupTable(lut_mask)
         img_colours_mask.SetOutputFormatToRGBA()
         img_colours_mask.SetInputData(imagedata)
+        _configure_slice_filter_threads(img_colours_mask, imagedata)
         img_colours_mask.Update()
         # self.img_colours_mask = img_colours_mask
 
@@ -1876,6 +1897,7 @@ class Slice(metaclass=utils.Singleton):
         blend_imagedata.SetOpacity(1, 0.8)
         blend_imagedata.SetInputData(imagedata)
         blend_imagedata.AddInputData(mask)
+        _configure_slice_filter_threads(blend_imagedata, imagedata)
         blend_imagedata.Update()
 
         return blend_imagedata.GetOutput()
